@@ -3,7 +3,7 @@
     python deploy/shrink.py contracts/x.py build/x.py          # strip docstrings/comments, 1-space indent
     python deploy/shrink.py contracts/x.py build/x.py --pack   # ...then zlib+base85 self-extracting stub
 
-The leading comment header (`# v0.3.0`, `# { "Depends": ... }`) is kept verbatim. The output's AST is asserted
+The leading comment header (`# v0.4.0`, `# { "Depends": ... }`) is kept verbatim. The output's AST is asserted
 equal to the source's (minus docstrings), and --pack asserts a lossless round-trip.
 Run the direct tests against the output before deploying it.
 """

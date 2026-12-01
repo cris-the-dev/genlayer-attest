@@ -11,4 +11,4 @@ const check = (name, ok) => { console.log(ok ? "ok  " : "FAIL", name); if (!ok) 
 check("no wallet: prompt only", run(null).includes("Connect a wallet") && !run(null).includes("data-act"));
 check("anyone can recheck an active attestation", run(O).includes('data-act="recheck"') && !run(O).includes('data-act="revoke"'));
 check("holder can also revoke (case-insensitive)", run("0xholder").includes('data-act="revoke"'));
-for (const s of ["REJECTED", "REVOKED", "SUPERSEDED", "EXPIRED"]) check(`${s.toLowerCase()}: no actions`, run(H, { status: s }) === "");
+for (const s of ["REJECTED", "REVOKED", "SUPERSEDED", "EXPIRED", "LAPSED"]) check(`${s.toLowerCase()}: no actions`, run(H, { status: s }) === "");

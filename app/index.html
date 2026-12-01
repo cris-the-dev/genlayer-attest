@@ -23,7 +23,7 @@
   <div>
     <span class="pill rise"><i></i>Live on GenLayer Testnet Bradbury</span>
     <h1 class="rise d1">Claims you can <em>prove</em>.<br>Checks any contract can trust.</h1>
-    <p class="lede rise d2">Put your tag in a repo, domain or page you control. GenLayer validators check that the source is yours and actually backs your claim, then issue an expiring attestation any contract can read with one call.</p>
+    <p class="lede rise d2">Put your tag in a repo, domain or page you control, or get named on the page of an organization that proved its domain. GenLayer validators check that the source is yours and actually backs your claim, then issue an expiring attestation any contract can read with one call.</p>
     <div class="cta rise d3"><a class="btn" href="#explorer">Get attested</a><a class="btn ghost" href="#developers">Integrate in one line</a></div>
   </div>
   <article class="cred rise d4" aria-label="Example attestation">
@@ -36,13 +36,13 @@
       <dt>Proof</dt><dd>.genlayer-attest holds the holder's tag</dd>
       <dt>Verdict</dt><dd>source supports the statement</dd>
     </dl>
-    <div class="foot"><span class="tag ok">Active</span><a href="#attestation-3" data-show="3">View on-chain →</a></div>
+    <div class="foot"><span class="tag ok">Active</span><a href="#attestation-1" data-show="1">View on-chain →</a></div>
   </article>
 </div></section>
 
 <section class="stats"><div class="w">
   <div><b id="stat-count">–</b><span>attestations issued on-chain</span></div>
-  <div><b>3</b><span>source kinds: repo, domain, web page</span></div>
+  <div><b>4</b><span>source kinds: repo, domain, web page, vouched</span></div>
   <div><b>1 call</b><span><span class="mono">is_attested(addr, kind)</span> to integrate</span></div>
   <div><b>0 LLM calls</b><span>to recheck an unchanged source</span></div>
 </div></section>
@@ -53,8 +53,9 @@
   <p class="sub">A profile anyone can type is worth nothing. Attest only signs what a public source both belongs to you and supports.</p>
   <ol class="steps">
     <li><b>Tag your source</b><p>Add <span class="mono">genlayer-attest:&lt;your address&gt;</span> to a <span class="mono">.genlayer-attest</span> file in your repo, <span class="mono">/.well-known/</span> on your domain, or your page.</p>
-      <div class="kinds"><span class="tag gold">github_repo</span><span class="tag gold">domain</span><span class="tag gold">web</span></div></li>
-    <li><b>Validators check it</b><p>Code confirms the tag is there. Then independent validators each read the source and must agree it supports your statement, down to the hash of the bytes they read.</p></li>
+      <div class="kinds"><span class="tag gold">github_repo</span><span class="tag gold">domain</span><span class="tag gold">web</span><span class="tag gold">vouched</span></div>
+      <p>Or have an organization vouch: once it holds a <span class="mono">domain</span> attestation, any page on that domain that names your tag backs a <span class="mono">vouched</span> claim. It lapses if the organization loses the domain.</p></li>
+    <li><b>Validators check it</b><p>Code confirms the tag is there. Then independent validators each read the source and must agree it supports your statement, down to the hash of the bytes they read, and find the quoted passage in their own copy.</p></li>
     <li><b>Anyone can recheck</b><p>Delete the tag or change the source so it no longer backs you, and anyone can revoke it with a recheck. Attestations also expire on their own.</p></li>
   </ol>
 </div></section>
@@ -66,7 +67,7 @@
   <div class="cases">
     <div class="case"><b>Grants and bounties</b><p>Pay out only to the address that really maintains the repo it is funding.</p><code>is_attested_subject(a, "github_repo", repo)</code></div>
     <div class="case"><b>Allowlists</b><p>Let a protocol or DAO admit members who control a named domain.</p><code>is_attested(a, "domain")</code></div>
-    <div class="case"><b>Hiring and reputation</b><p>Back a claimed role or track record with the page that states it.</p><code>is_attested(a, "web")</code></div>
+    <div class="case"><b>Membership and roles</b><p>Admit only people an organization lists on its own attested domain.</p><code>is_vouched(a, "acme.com")</code></div>
     <div class="case"><b>Anti-impersonation</b><p>Show a verified badge only for wallets proven to own the official site.</p><code>is_attested_subject(a, "domain", site)</code></div>
   </div>
 </div></section>
@@ -83,7 +84,7 @@ attest = gl.get_contract_at(Address(<span class="s">ATTEST</span>))
         <span class="s">"github_repo"</span>, <span class="s">"acme/widget"</span>):
     <span class="k">raise</span> gl.vm.UserError(<span class="s">"not a verified maintainer"</span>)</pre></div>
     <div class="code"><header><span>app.js</span><span>genlayer-js</span></header><pre><span class="k">const</span> ok = <span class="k">await</span> client.readContract({
-  address: <span class="s">"0xf8699aD2C9B815bC546c22ca8f3a7bff9c3AeF11"</span>,
+  address: <span class="s">"0xAa76a4b0586b3F56604f86d97Ca958BA8585513A"</span>,
   functionName: <span class="s">"is_attested"</span>,
   args: [wallet, <span class="s">"domain"</span>],
 });
@@ -93,7 +94,7 @@ attest = gl.get_contract_at(Address(<span class="s">ATTEST</span>))
     <li>Non-transferable: tied to the holder's address</li>
     <li>Expires after 1–365 days, chosen by the holder</li>
     <li>Revocable by the holder or by any failed recheck</li>
-    <li>Stores the SHA-256 of the exact bytes judged</li>
+    <li>Stores the SHA-256 of the exact bytes judged and the passage that backs the claim</li>
   </ul>
 </div></section>
 
@@ -103,9 +104,9 @@ attest = gl.get_contract_at(Address(<span class="s">ATTEST</span>))
   <p class="sub">GenLayer picks one validator to lead each check; the others redo it independently.</p>
   <div class="trust">
     <div><b>Ownership is checked in code</b><p>Repo existence, the tag and the domain file are verified deterministically. The model is only asked whether the source supports the claim.</p></div>
-    <div><b>Validators re-derive everything</b><p>Verdict, reason code and source hash must match each validator's own result. A forged hash or note is rejected.</p></div>
+    <div><b>Validators re-derive everything</b><p>Verdict, reason code and source hash must match each validator's own result, and the quote must be in its copy. A forged hash or quote is rejected.</p></div>
     <div><b>Outages never revoke</b><p>A timeout, rate limit or 5xx reverts the check instead. Only a missing tag or an unsupported claim revokes.</p></div>
-    <div><b>Injection-resistant</b><p>The statement and the source are fenced and treated as data, never as instructions.</p></div>
+    <div><b>Never judged on a cut page</b><p>The statement and the source are fenced as data. A source over 20,000 characters is rejected, never truncated.</p></div>
   </div>
 </div></section>
 
@@ -134,7 +135,7 @@ attest = gl.get_contract_at(Address(<span class="s">ATTEST</span>))
       <h3>Request an attestation</h3>
       <p class="hint" id="mytag">Connect a wallet to see your ownership tag.</p>
       <form id="request">
-        <label>Kind<select name="kind"><option value="github_repo">GitHub repo (owner/repo)</option><option value="domain">Domain (example.com)</option><option value="web">Web page (https URL)</option></select></label>
+        <label>Kind<select name="kind"><option value="github_repo">GitHub repo (owner/repo)</option><option value="domain">Domain (example.com)</option><option value="web">Web page (https URL)</option><option value="vouched">Vouched (page on an attested domain)</option></select></label>
         <label>Subject<input name="subject" placeholder="owner/repo" required></label>
         <label>Statement<textarea name="statement" minlength="10" maxlength="500" placeholder="maintains owner/repo, a …"></textarea></label>
         <p class="hint" style="margin-top:-8px">What the source should prove. Ignored for domains.</p>
@@ -155,7 +156,7 @@ attest = gl.get_contract_at(Address(<span class="s">ATTEST</span>))
 <footer><div class="w">
   <div>
     <a class="brand" href="#top"><svg viewBox="0 0 64 64"><use href="#seal"/></svg>Attest</a>
-    <p style="margin:12px 0 0">Built on <a href="https://genlayer.com">GenLayer</a>. Contract <a class="mono" href="https://scan.testnet-chain.genlayer.com/address/0xf8699aD2C9B815bC546c22ca8f3a7bff9c3AeF11">0xf869…AeF11</a></p>
+    <p style="margin:12px 0 0">Built on <a href="https://genlayer.com">GenLayer</a>. Contract <a class="mono" href="https://explorer-bradbury.genlayer.com/address/0xAa76a4b0586b3F56604f86d97Ca958BA8585513A">0xAa76…5513A</a></p>
     <p style="margin:6px 0 0"><a href="docs.html">Docs</a> · <a href="https://github.com/cris-the-dev/genlayer-attest">GitHub</a></p>
   </div>
   <div><h4>More GenLayer builds</h4><nav id="sites"></nav></div>
@@ -163,14 +164,14 @@ attest = gl.get_contract_at(Address(<span class="s">ATTEST</span>))
 
 <script type="module">
 import { contract, wireWallet, send, status, esc, short, $, EXPLORER } from "./gl.js";
-const at = contract("0xf8699aD2C9B815bC546c22ca8f3a7bff9c3AeF11");
+const at = contract("0xAa76a4b0586b3F56604f86d97Ca958BA8585513A");
 let me = null, items = [];
 const when = (ts) => ts ? new Date(ts * 1000).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" }) : "–";
 const addr = (a) => `<a class="mono" href="${EXPLORER}/address/${esc(a)}">${short(a)}</a>${me && a.toLowerCase() === me.toLowerCase() ? " (you)" : ""}`;
-const subj = (a) => a.kind === "github_repo" ? `<a href="https://github.com/${esc(a.subject)}">${esc(a.subject)}</a>`
+const subj = (a) => a.kind === "vouched" ? `<a href="${esc(a.subject)}">${esc(a.subject.replace(/^https:\/\//, "").slice(0, 40))}</a> <span class="mut">by ${esc(a.issuer_domain)}</span>` : a.kind === "github_repo" ? `<a href="https://github.com/${esc(a.subject)}">${esc(a.subject)}</a>`
   : a.kind === "domain" ? `<a href="https://${esc(a.subject)}/.well-known/genlayer-attest.txt">${esc(a.subject)}</a>`
   : `<a href="${esc(a.subject)}">${esc(a.subject.replace(/^https:\/\//, "").slice(0, 40))}</a>`;
-const cls = { ACTIVE: "ok", REJECTED: "bad", REVOKED: "bad" };
+const cls = { ACTIVE: "ok", REJECTED: "bad", REVOKED: "bad", LAPSED: "bad" };
 
 async function load(holder, openId) {
   try {
@@ -207,7 +208,9 @@ async function show(id) {
     <dl class="kv">
       <div><dt>Kind</dt><dd class="mono">${esc(a.kind)}</dd></div>
       <div><dt>Source</dt><dd>${subj(a)}</dd></div>
+      ${a.issuer_domain ? `<div><dt>Vouched by</dt><dd>${esc(a.issuer_domain)} (${addr(a.issuer)})</dd></div>` : ""}
       <div><dt>Reason</dt><dd>${esc(a.reason) || "–"}</dd></div>
+      ${a.quote ? `<div><dt>Quote</dt><dd>“${esc(a.quote)}”</dd></div>` : ""}
       <div><dt>Issued</dt><dd>${when(a.issued_at)}</dd></div>
       <div><dt>Expires</dt><dd>${a.expires_at ? when(a.expires_at) : "–"}</dd></div>
       <div><dt>Last checked</dt><dd>${when(a.checked_at)} (${a.checks} check${a.checks === 1 ? "" : "s"})</dd></div>
@@ -226,8 +229,8 @@ $("#detail").addEventListener("click", async (e) => {
 });
 $("#lookup").addEventListener("submit", (e) => { e.preventDefault(); load(e.target.addr.value); });
 document.querySelector("[data-try]").addEventListener("click", (e) => { $("#lookup").addr.value = e.target.dataset.try; load(e.target.dataset.try); });
-document.querySelector("[data-show]").addEventListener("click", (e) => { e.preventDefault(); history.replaceState(null, "", "#attestation-3"); $("#explorer").scrollIntoView({ behavior: "smooth" }); show(3); });
-$("#request").kind.addEventListener("change", (e) => { $("#request").subject.placeholder = { github_repo: "owner/repo", domain: "example.com", web: "https://example.com/about" }[e.target.value]; });
+document.querySelector("[data-show]").addEventListener("click", (e) => { e.preventDefault(); history.replaceState(null, "", "#attestation-1"); $("#explorer").scrollIntoView({ behavior: "smooth" }); show(1); });
+$("#request").kind.addEventListener("change", (e) => { $("#request").subject.placeholder = { github_repo: "owner/repo", domain: "example.com", web: "https://example.com/about", vouched: "https://org.example/team" }[e.target.value]; });
 $("#request").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target, statement = f.kind.value === "domain" ? "controls the domain" : f.statement.value;

@@ -9,9 +9,12 @@ REPO = "acme/widget"
 README = "# widget\n\nA tiny rate limiter. Maintained by the Acme team. Used in production by Acme Cloud."
 STATEMENT = "maintains acme/widget, a rate limiter used in production by Acme Cloud"
 LLM = r"verify a public claim"
+QUOTE = "Used in production by Acme Cloud."
+ORG = "acme.example"
+TEAM = "https://acme.example/team"
 
 # gltest 0.29 targets the pre-v0.3 SDK (`genlayer.py`, `genlayer.gl`). Bridge it to the
-# v0.3 runner this contract declares: alias the moved modules, and replace the four
+# v0.3+ runner this contract declares: alias the moved modules, and replace the four
 # hooks that reach into removed internals (storage allocation, run_nondet, message, validator).
 import os
 import sys
@@ -43,7 +46,7 @@ def _v03_runner():
     os.environ.setdefault("GENVM_VERSION", tag)
     return pickle_dir / "src"
 
-# run_nondet pickles its blocks; the v0.3 runner ships cloudpickle as its own library.
+# run_nondet pickles its blocks; the v0.3+ runner ships cloudpickle as its own library.
 sys.path.append(str(_v03_runner()))
 
 _setup_paths = _sdk.setup_sdk_paths
@@ -116,7 +119,7 @@ from gltest.direct import wasi_mock as _wasi
 _llm = _wasi._handle_llm_request
 
 def _llm_text(vm, data):
-    # v0.3 exec_prompt parses JSON itself and expects the raw model text.
+    # v0.3+ exec_prompt parses JSON itself and expects the raw model text.
     r = _llm(vm, data)
     if isinstance(r, dict) and "ok" in r and not isinstance(r["ok"], str):
         return {"ok": _json.dumps(r["ok"])}
@@ -152,7 +155,7 @@ def github(vm, holder, *, repo_status=200, full_name=REPO, proof=None, readme=RE
     vm.mock_web(r"api\.github\.com/repos/", {"status": repo_status, "body": body})
     vm.mock_web(r"/HEAD/\.genlayer-attest", {"status": proof_status, "body": tag(holder) if proof is None else proof})
     vm.mock_web(r"/HEAD/README\.md", {"status": 200, "body": readme})
-    vm.mock_llm(LLM, json.dumps({"supported": supported, "reason": "README says so." if supported else "Not in README."}))
+    vm.mock_llm(LLM, json.dumps({"supported": supported, "quote": QUOTE if supported else "", "reason": "README says so." if supported else "Not in README."}))
 
 
 def domain(vm, holder, *, status=200, body=None):
@@ -163,10 +166,28 @@ def domain(vm, holder, *, status=200, body=None):
 def web(vm, holder, *, page=None, supported=True, status=200):
     vm.clear_mocks()
     vm.mock_web(r"blog\.acme\.example", {"status": status, "body": f"<html><p>I am the Acme CTO.</p><p>{tag(holder)}</p></html>" if page is None else page})
-    vm.mock_llm(LLM, json.dumps({"supported": supported, "reason": "ok" if supported else "no"}))
+    vm.mock_llm(LLM, json.dumps({"supported": supported, "quote": "I am the Acme CTO." if supported else "", "reason": "ok" if supported else "no"}))
 
 
 def request_repo(vm, c, who, days=30, statement=STATEMENT, **kw):
     github(vm, who, **kw)
     vm.sender = who
     return c.request("github_repo", REPO, statement, days)
+
+
+def team(vm, issuer, member, *, page=None, supported=True, quote="Grace Hopper, Head of Security", status=200, domain_body=None):
+    """The issuer's domain file and a team page on it naming `member` by tag."""
+    vm.clear_mocks()
+    vm.mock_web(r"acme\.example/\.well-known/genlayer-attest\.txt", {"status": 200, "body": tag(issuer) if domain_body is None else domain_body})
+    body = f"<html><h1>Team</h1><p>Grace Hopper, Head of Security ({tag(member)})</p><p>Alan Turing, Engineer</p></html>"
+    vm.mock_web(r"acme\.example/team", {"status": status, "body": body if page is None else page})
+    vm.mock_llm(LLM, json.dumps({"supported": supported, "quote": quote if supported else "", "reason": "ok" if supported else "no"}))
+
+
+def vouch(vm, c, issuer, member, statement="is Head of Security at Acme", days=30, **kw):
+    """Issuer attests acme.example, then member requests a vouched attestation from its team page."""
+    team(vm, issuer, member, **kw)
+    vm.sender = issuer
+    assert c.request("domain", ORG, "x" * 10, 90)["status"] == "ACTIVE"
+    vm.sender = member
+    return c.request("vouched", TEAM, statement, days)

@@ -1,46 +1,64 @@
-// Shared wallet + contract helpers for the demo apps (testnet Bradbury Phase 2, MetaMask).
-import { createClient, testnetBradbury } from "./genlayer.js"; // bundle of genlayer-js 2.0.0-rc.2 (see README);
+// Wallet + contract helpers for the Attest app (testnet Bradbury Phase 3, MetaMask).
+import { createClient, testnetBradbury } from "./genlayer.js"; // bundle of genlayer-js 2.1.0 (see README)
 
-export const EXPLORER = testnetBradbury.blockExplorers.default.url;
+export const EXPLORER = "https://explorer-bradbury.genlayer.com";
+// Bradbury Phase 3: the chain RPC (the preset default) takes writes and fee estimates but serves no gen_*;
+// reads, receipts and logs go to the public full node.
+const RPC = "https://rpc.bradbury.genlayer.com";
 const CHAIN_HEX = "0x" + testnetBradbury.id.toString(16);
+const NOT_APPLIED = ["UNDETERMINED", "CANCELED", "LEADER_TIMEOUT", "VALIDATORS_TIMEOUT"];
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
+// Integers stay exact: small ones become numbers, anything past 2^53 stays a BigInt.
 export const plain = (v) =>
   v instanceof Map ? Object.fromEntries([...v].map(([k, x]) => [String(k), plain(x)]))
   : Array.isArray(v) ? v.map(plain)
-  : typeof v === "bigint" ? Number(v) : v;
+  : typeof v === "bigint" ? (Number.isSafeInteger(Number(v)) ? Number(v) : v) : v;
 
-// The chain's default RPC (rpc.testnet-chain.genlayer.com) does not serve gen_call; this one serves the same chain.
-const endpoint = "https://rpc-bradbury.genlayer.com";
-const reader = createClient({ chain: testnetBradbury, endpoint });
+const reader = createClient({ chain: testnetBradbury, endpoint: RPC });
 let account = null;
 
 export function contract(address) {
   return {
-    read: async (functionName, args = []) => plain(await reader.readContract({ address, functionName, args })),
-    // Sends a tx through MetaMask and waits until validators accept it.
-    write: async (functionName, args = [], value = 0n, onHash) => {
-      if (!account) throw new Error("Connect a wallet first");
-      const client = createClient({ chain: testnetBradbury, endpoint, account });
-      // Bradbury Phase 2 rejects transactions without a fee deposit; the unused part is refunded.
-      const { distribution, feeValue } = await client.estimateTransactionFees({});
-      const hash = await client.writeContract({ address, functionName, args, value, fees: { distribution, feeValue } });
-      onHash?.(hash);
-      // Poll ourselves so timeouts stop the wait instead of hanging until retries run out.
-      for (let i = 0; i < 120; i++) {
-        const t = await client.getTransaction({ hash });
-        const s = t.statusName ?? t.status_name ?? String(t.status);
-        if (s === "ACCEPTED" || s === "FINALIZED") {
-          if ((t.txExecutionResultName ?? t.tx_execution_result_name) === "FINISHED_WITH_ERROR") {
-            throw new Error("The contract rejected this transaction. Check the inputs and try again.");
-          }
-          return t;
+    address,
+    // Reads the finalized state: what the page shows cannot be rolled back by an appeal.
+    // A dropped request ("Failed to fetch": RPC hiccup, flaky network) is retried; a contract error is not.
+    read: async (functionName, args = []) => {
+      for (let i = 0; ; i++) {
+        try {
+          return plain(await reader.readContract({ address, functionName, args, jsonSafeReturn: false, transactionHashVariant: "latest-final" }));
+        } catch (e) {
+          if (i >= 4 || !/fetch|network|timed? ?out/i.test(e.message)) throw e;
+          await sleep(1500 * (i + 1));
         }
-        if (["LEADER_TIMEOUT", "VALIDATORS_TIMEOUT", "UNDETERMINED", "CANCELED"].includes(s)) {
-          throw new Error(`Validators did not reach a decision (${s}). Nothing changed on-chain; try again.`);
-        }
-        await new Promise((ok) => setTimeout(ok, 5000));
       }
-      throw new Error("Still waiting for validators after 10 minutes. Check the transaction in the explorer.");
+    },
+    // Sends a tx through MetaMask and resolves only once it is FINALIZED with a successful execution result.
+    write: async (functionName, args = [], value = 0n, { onHash, onProgress } = {}) => {
+      if (!account) throw new Error("Connect a wallet first");
+      const client = createClient({ chain: testnetBradbury, account });
+      // Bradbury rejects transactions without a fee deposit; the unused part is refunded.
+      const e = await client.estimateTransactionFees({});
+      const fees = { distribution: e.distribution, feeValue: e.feeValue };
+      const hash = await client.writeContract({ address, functionName, args, value, fees });
+      onHash?.(hash);
+      const deadline = Date.now() + 60 * 60_000;
+      let last = null, since = Date.now();
+      while (Date.now() < deadline) {
+        let t;
+        try { t = await reader.getTransaction({ hash }); } catch { await sleep(5000); continue; } // a lagging RPC node
+        const s = t.statusName ?? String(t.status), res = t.txExecutionResultName;
+        if (s !== last) { last = s; since = Date.now(); onProgress?.(s, res, hash); }
+        if (s === "FINALIZED") {
+          if (res === "FINISHED_WITH_RETURN") return hash;
+          throw Object.assign(new Error("The contract rejected this transaction. Nothing changed on-chain."), { hash });
+        }
+        // An appeal can still revive these, so give them 10 minutes before reporting.
+        if (NOT_APPLIED.includes(s) && Date.now() - since > 10 * 60_000)
+          throw Object.assign(new Error(`Validators did not reach a decision (${s}). Nothing changed on-chain; you can try again.`), { hash });
+        await sleep(5000);
+      }
+      throw Object.assign(new Error("Not finalized after 60 minutes. Nothing is assumed: check the transaction in the explorer before retrying."), { hash });
     },
   };
 }
@@ -65,19 +83,10 @@ export async function connect() {
 }
 
 export const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "");
-export const gen = (wei, d = 4) => (Number(wei) / 1e18).toFixed(d).replace(/\.?0+$/, "") || "0";
-export const toWei = (s) => {
-  const [i, f = ""] = String(s).trim().split(".");
-  return BigInt(i || "0") * 10n ** 18n + BigInt((f + "0".repeat(18)).slice(0, 18) || "0");
-};
-export const ago = (ts) => {
-  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-  return s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
-};
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const $ = (sel) => document.querySelector(sel);
 
-// Wire the header "Connect wallet" button and a status line for tx progress.
+// Wire the header "Connect wallet" button.
 export function wireWallet(onConnected) {
   const btn = $("#connect");
   btn.addEventListener("click", async () => {
@@ -97,15 +106,31 @@ export function status(msg, isError = false, hash) {
   el.innerHTML = esc(msg) + (hash ? ` <a href="${EXPLORER}/tx/${hash}">view tx ↗</a>` : "");
 }
 
-// Run a write with consistent status messages; returns true on success.
-export async function send(c, label, fn, args, value = 0n) {
+const STAGE = {
+  ACCEPTED: "accepted by validators, waiting for finality (several minutes; nothing is final yet)…",
+  FINALIZED: "finalized, reading the contract back…",
+};
+
+// Run a write and confirm it: FINALIZED + successful execution + `check()` true on the finalized state.
+// Returns true only when all three hold.
+export async function send(c, label, fn, args, value = 0n, check) {
   status(`${label}: confirm in your wallet…`);
+  let hash;
   try {
-    await c.write(fn, args, value, (h) => status(`${label}: waiting for validators to agree (this can take a minute)…`, false, h));
-    status(`${label}: done.`);
+    hash = await c.write(fn, args, value, {
+      onHash: (h) => status(`${label}: submitted, waiting for validators…`, false, h),
+      onProgress: (s, res, h) => status(`${label}: ${STAGE[s] ?? `${s.toLowerCase().replaceAll("_", " ")}…`}${s === "ACCEPTED" && res === "FINISHED_WITH_ERROR" ? " (the contract reported an error)" : ""}`, false, h),
+    });
+    // The finalized-state read can trail the receipt by a few seconds.
+    for (let i = 0; check && i < 12; i++) {
+      if (await check()) break;
+      if (i === 11) throw Object.assign(new Error("finalized, but reading the contract back does not show the change yet. Reload before acting again."), { hash });
+      await sleep(5000);
+    }
+    status(`${label}: finalized and confirmed on-chain.`, false, hash);
     return true;
   } catch (e) {
-    status(`${label}: ${e.shortMessage ?? e.message}`, true);
+    status(`${label}: ${e.shortMessage ?? e.message}`, true, e.hash ?? hash);
     return false;
   }
 }
